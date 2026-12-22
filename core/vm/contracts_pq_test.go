@@ -126,15 +126,37 @@ func BenchmarkPQVerify(b *testing.B) {
 		require.NoError(b, err)
 		require.Equal(b, want, output)
 		b.ReportMetric(float64(gas), "gas/op")
+		b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "calls/s")
+	}
+
+	parallel := func(b *testing.B, address common.Address, contract PrecompiledContract, input, want []byte) {
+		gas := contract.RequiredGas(input)
+		b.ReportAllocs()
+		b.ResetTimer()
+		b.RunParallel(func(pb *testing.PB) {
+			for pb.Next() {
+				output, _, err := RunPrecompiledContract(nil, contract, address, input, NewGasBudget(gas), nil, params.Rules{}, BlockContext{})
+				if err != nil || !bytes.Equal(output, want) {
+					b.Errorf("unexpected precompile result: %x, err: %v", output, err)
+					return
+				}
+			}
+		})
+		b.StopTimer()
+		b.ReportMetric(float64(gas), "gas/op")
+		b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "calls/s")
 	}
 
 	recovery := make([]byte, 128)
 	copy(recovery[:32], message)
 	recovery[63] = signature[64] + 27
 	copy(recovery[64:], signature[:64])
+	recovered := common.LeftPadBytes(crypto.PubkeyToAddress(key.PublicKey).Bytes(), 32)
 	b.Run("ECRECOVER", func(b *testing.B) {
-		want := common.LeftPadBytes(crypto.PubkeyToAddress(key.PublicKey).Bytes(), 32)
-		bench(b, common.HexToAddress("0x01"), &ecrecover{}, recovery, want)
+		bench(b, common.HexToAddress("0x01"), &ecrecover{}, recovery, recovered)
+	})
+	b.Run("Parallel/ECRECOVER", func(b *testing.B) {
+		parallel(b, common.HexToAddress("0x01"), &ecrecover{}, recovery, recovered)
 	})
 
 	for _, tt := range pqTestCases(b, message) {
@@ -144,6 +166,9 @@ func BenchmarkPQVerify(b *testing.B) {
 		wrongMessage[len(tt.publicKey)] ^= 1
 		b.Run(tt.name+"/valid", func(b *testing.B) {
 			bench(b, tt.address, contract, input, true32Byte)
+		})
+		b.Run("Parallel/"+tt.name, func(b *testing.B) {
+			parallel(b, tt.address, contract, input, true32Byte)
 		})
 		b.Run(tt.name+"/wrong_message", func(b *testing.B) {
 			bench(b, tt.address, contract, wrongMessage, false32Byte)

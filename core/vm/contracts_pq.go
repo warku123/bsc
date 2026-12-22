@@ -1,8 +1,11 @@
 package vm
 
 import (
+	"time"
+
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"github.com/cloudflare/circl/sign/slhdsa"
+	"github.com/ethereum/go-ethereum/metrics"
 	"github.com/ethereum/go-ethereum/params"
 )
 
@@ -20,7 +23,11 @@ func (*mlDSA65Verify) RequiredGas([]byte) uint64 {
 	return params.MLDSA65VerifyGas
 }
 
-func (*mlDSA65Verify) Run(input []byte) ([]byte, error) {
+func (*mlDSA65Verify) Run(input []byte) (result []byte, err error) {
+	if metrics.Enabled() {
+		start := time.Now()
+		defer func() { mlDSA65Metrics.record(start, len(input), result) }()
+	}
 	if len(input) != mlDSA65MessageEnd+mldsa65.SignatureSize {
 		return false32Byte, nil
 	}
@@ -44,7 +51,11 @@ func (*slhDSASHA2128sVerify) RequiredGas([]byte) uint64 {
 	return params.SLHDSASHA2128sVerifyGas
 }
 
-func (*slhDSASHA2128sVerify) Run(input []byte) ([]byte, error) {
+func (*slhDSASHA2128sVerify) Run(input []byte) (result []byte, err error) {
+	if metrics.Enabled() {
+		start := time.Now()
+		defer func() { slhDSASHA2128sMetrics.record(start, len(input), result) }()
+	}
 	if len(input) != slhDSAMessageEnd+slhDSASignatureSize {
 		return false32Byte, nil
 	}
